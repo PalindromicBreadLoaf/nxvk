@@ -254,7 +254,20 @@ thrd_create(thrd_t *thr, thrd_start_t func, void *arg)
     if (!pack) return thrd_nomem;
     pack->func = func;
     pack->arg = arg;
+#ifdef __SWITCH__
+    pthread_attr_t attr;
+    int ret;
+    if (pthread_attr_init(&attr) != 0) {
+        free(pack);
+        return thrd_error;
+    }
+    pthread_attr_setstacksize(&attr, 1024 * 1024);
+    ret = pthread_create(thr, &attr, impl_thrd_routine, pack);
+    pthread_attr_destroy(&attr);
+    if (ret != 0) {
+#else
     if (pthread_create(thr, NULL, impl_thrd_routine, pack) != 0) {
+#endif
         free(pack);
         return thrd_error;
     }
