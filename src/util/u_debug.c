@@ -417,13 +417,8 @@ debug_dump_enum(const struct debug_named_value *names,
 const char *
 debug_dump_flags(const struct debug_named_value *names, uint64_t value)
 {
-#if DETECT_OS_HORIZON
-   static char output[4096];
-   static char rest[256];
-#else
    static thread_local char output[4096];
    static thread_local char rest[256];
-#endif
    int first = 1;
 
    output[0] = '\0';
