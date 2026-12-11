@@ -1,0 +1,9 @@
+{
+  global:
+    vk_icdGetInstanceProcAddr;
+    vk_icdNegotiateLoaderICDInterfaceVersion;
+    egl[A-Z]*;
+    gl[A-Z]*;
+  local:
+    *;
+};

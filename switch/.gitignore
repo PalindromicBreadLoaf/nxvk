@@ -3,4 +3,8 @@ build/native/
 build/native-tools/
 build/cross/
 build/cross-zink/
+build/cross-zink-notls/
 build/pkg/lib
+build/dnro/out
+build/cross-dnro/
+build/cross-zink-dnro/
