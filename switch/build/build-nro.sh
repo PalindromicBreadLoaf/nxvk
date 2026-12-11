@@ -9,6 +9,8 @@
 #   podman run --rm -v "$PWD:/work:z" -w /work nxvk \
 #       bash switch/build/build-nro.sh nvk_smoke
 #
+# DNRO=1 builds against a dynmaically linking module rather than a static library
+#
 # Output: switch/smoke/out/<app>.nro
 set -euo pipefail
 
@@ -34,6 +36,15 @@ DKP=/opt/devkitpro
 GCC=$DKP/devkitA64/bin/aarch64-none-elf-gcc
 GXX=$DKP/devkitA64/bin/aarch64-none-elf-g++
 STRIP=$DKP/devkitA64/bin/aarch64-none-elf-strip
+
+DNRO="${DNRO:-0}"
+DLINK="${DLINK:-$HOME/CLionProjects/libnx-dlink}"
+DNRO_OUT="${DNRO_OUT:-$SRC/switch/build/dnro/out}"
+if [ "$DNRO" = 1 ]; then
+  [ -f "$DLINK/lib/libdlink.a" ] || { echo "ERROR: $DLINK/lib/libdlink.a not found" >&2; exit 1; }
+  [ -f "$DNRO_OUT/nvk_dnro_imports.c" ] || [ -f "$DNRO_OUT/zink_dnro_imports.c" ] || { echo "ERROR: run build-dnro.sh first" >&2; exit 1; }
+  NO_DRIVER=1
+fi
 
 [ "$NO_DRIVER" = 1 ] || [ -f "$BUILD/src/nouveau/vulkan/libnvk.a" ] || {
    echo "ERROR: $BUILD/src/nouveau/vulkan/libnvk.a not found" >&2
@@ -74,6 +85,21 @@ echo "=== compiling $APP.c ==="
 $GCC -c "$APP_SOURCE"       -o "$OBJ/$APP.o"        $ARCH $SECTIONS $DEFS $GL_DEFS $EXTRA_DEFS $INC $GL_INC -O2 -Wall -Wno-unused-function
 
 APP_OBJS="$OBJ/$APP.o"
+if [ "$DNRO" = 1 ]; then
+  case "$APP" in
+  gl_*|gles*)
+    $GCC -c "$SRC/switch/build/dnro/zink_dnro_host.c" -o "$OBJ/zink_dnro_host.o" $ARCH $SECTIONS $DEFS $INC -I$DLINK/include -O2 -Wall
+    $GCC -c "$DNRO_OUT/zink_dnro_imports.c" -o "$OBJ/zink_dnro_imports.o" $ARCH $SECTIONS $DEFS $INC -I$DLINK/include -O2 -fno-builtin -w
+    $GCC -c "$DNRO_OUT/zink_dnro_stubs.c" -o "$OBJ/zink_dnro_stubs.o" $ARCH $SECTIONS -O2
+    DNRO_OBJS="$OBJ/zink_dnro_host.o $OBJ/zink_dnro_imports.o $OBJ/zink_dnro_stubs.o" ;;
+  *)
+    $GCC -c "$SRC/switch/build/dnro/nvk_dnro_host.c" -o "$OBJ/nvk_dnro_host.o" $ARCH $SECTIONS $DEFS $INC -I$DLINK/include -O2 -Wall
+    $GCC -c "$DNRO_OUT/nvk_dnro_imports.c" -o "$OBJ/nvk_dnro_imports.o" $ARCH $SECTIONS $DEFS $INC -I$DLINK/include -O2 -fno-builtin -w
+    DNRO_OBJS="$OBJ/nvk_dnro_host.o $OBJ/nvk_dnro_imports.o" ;;
+  esac
+  $GCC -c "$SMOKE/nvk_chain.c" -o "$OBJ/nvk_chain.o" $ARCH $SECTIONS $DEFS $INC -O2 -Wall
+  APP_OBJS="$APP_OBJS $DNRO_OBJS $OBJ/nvk_chain.o"
+fi
 if [ "$NO_DRIVER" = 0 ]; then
   $GCC -c "$SMOKE/nvk_compat.c" -o "$OBJ/nvk_compat.o" $ARCH $SECTIONS $DEFS $INC -O2 -Wall
   $GCC -c "$SMOKE/nvk_chain.c"  -o "$OBJ/nvk_chain.o"  $ARCH $SECTIONS $DEFS $INC -O2 -Wall
@@ -117,7 +143,14 @@ gl_*|gles*)
 esac
 
 echo "=== linking ELF ==="
-if [ "$NO_DRIVER" = 1 ]; then
+if [ "$DNRO" = 1 ]; then
+$GXX -specs="$DKP/libnx/switch.specs" $ARCH \
+  -L$DKP/portlibs/switch/lib -L$DKP/libnx/lib -L$DLINK/lib \
+  -o "$OBJ/$APP.elf" \
+  -Wl,--gc-sections \
+  $APP_OBJS \
+  -ldlink -lnx -lc -lm -lstdc++ -pthread
+elif [ "$NO_DRIVER" = 1 ]; then
 $GXX -specs="$DKP/libnx/switch.specs" $ARCH \
   -L$DKP/portlibs/switch/lib -L$DKP/libnx/lib \
   -o "$OBJ/$APP.elf" \
